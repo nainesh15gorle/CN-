@@ -10,6 +10,7 @@ interface NavbarProps {
   onToggleRole?: () => void;
   isProjectorMode?: boolean;
   onToggleProjector?: () => void;
+  onLeaveRoom?: () => void;
 }
 
 export const Navbar: React.FC<NavbarProps> = ({
@@ -19,6 +20,7 @@ export const Navbar: React.FC<NavbarProps> = ({
   onToggleRole,
   isProjectorMode,
   onToggleProjector,
+  onLeaveRoom,
 }) => {
   const [copied, setCopied] = React.useState(false);
   const [soundEnabled, setSoundEnabled] = React.useState(sound.isSoundEnabled());
@@ -123,6 +125,17 @@ export const Navbar: React.FC<NavbarProps> = ({
               }`}
             >
               {isProjectorMode ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
+            </button>
+          )}
+
+          {/* Leave / Exit Room Button */}
+          {room && onLeaveRoom && (
+            <button
+              onClick={onLeaveRoom}
+              title="Leave Room"
+              className="px-2.5 py-1.5 rounded-xl bg-slate-900/60 hover:bg-rose-500/20 border border-white/10 hover:border-rose-500/30 text-slate-300 hover:text-rose-300 font-mono text-xs transition-all"
+            >
+              Exit
             </button>
           )}
 

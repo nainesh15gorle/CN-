@@ -73,4 +73,13 @@
     font-family: 'JetBrains Mono', monospace;
     letter-spacing: -0.025em;
   }
+
+  @keyframes scanLaser {
+    0% {
+      top: 10%;
+    }
+    100% {
+      top: 90%;
+    }
+  }
 }

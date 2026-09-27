@@ -24,6 +24,8 @@ export const App: React.FC = () => {
   const [room, setRoom] = useState<RoomState | null>(null);
   const [qrCodeUrl, setQrCodeUrl] = useState<string | undefined>(undefined);
   const [isOnline, setIsOnline] = useState<boolean>(true);
+  const [initialRoomCode, setInitialRoomCode] = useState<string>('');
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   // Crossword Data
   const [gridCells, setGridCells] = useState<GridCell[][]>([]);
@@ -38,6 +40,8 @@ export const App: React.FC = () => {
   const [floatingPoints, setFloatingPoints] = useState<Array<{ id: string; text: string; row: number; col: number; isBonus?: boolean }>>([]);
 
   // Modals & Views
+  const [mobileTab, setMobileTab] = useState<'puzzle' | 'clues' | 'leaderboard'>('puzzle');
+  const [showVirtualKeypad, setShowVirtualKeypad] = useState(false);
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [isQRModalOpen, setIsQRModalOpen] = useState(false);
   const [isAnalyticsOpen, setIsAnalyticsOpen] = useState(false);
@@ -45,7 +49,112 @@ export const App: React.FC = () => {
   const [analyticsReport, setAnalyticsReport] = useState<AnalyticsReport | null>(null);
   const [isLoading, setIsLoading] = useState(false);
 
-  // Parse Initial URL (e.g., /join/NET42 or ?room=NET42 or ?role=teacher)
+  const showToast = useCallback((msg: string) => {
+    setToastMessage(msg);
+    setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 3000);
+  }, []);
+
+  const restoreSolvedWords = useCallback((solvedWords: Record<number, string>, clueList: CluePublic[]) => {
+    const updates: Record<string, string> = {};
+    for (const [clueIdStr, word] of Object.entries(solvedWords)) {
+      const clueId = Number(clueIdStr);
+      const clue = clueList.find((c) => c.id === clueId);
+      if (clue && word) {
+        for (let i = 0; i < clue.length; i++) {
+          const cr = clue.row + (clue.direction === 'down' ? i : 0);
+          const cc = clue.col + (clue.direction === 'across' ? i : 0);
+          updates[`${cr}_${cc}`] = word[i];
+        }
+      }
+    }
+    setUserLetters((prev) => ({ ...prev, ...updates }));
+  }, []);
+
+  // Fetch Room & Grid Data
+  const loadRoomData = useCallback(async (code: string, playerId?: string, isHost?: boolean) => {
+    setIsLoading(true);
+    try {
+      const data = await api.getRoom(code);
+      setRoom(data.room);
+      setQrCodeUrl(data.qrCode);
+      setGridCells(data.grid.cells);
+      setClues(data.grid.clues);
+
+      // Connect real-time socket with explicit playerId and role
+      const effectivePlayerId = playerId !== undefined ? playerId : currentPlayer?.id;
+      const effectiveIsHost = isHost !== undefined ? isHost : role === 'teacher';
+      initSocketConnection(code, effectivePlayerId, effectiveIsHost);
+      return data;
+    } catch (err: any) {
+      console.error('Error loading room:', err);
+      showToast(err.message || 'Failed to load room details');
+      return null;
+    } finally {
+      setIsLoading(false);
+    }
+  }, [currentPlayer?.id, role, showToast]);
+
+  // Monitor network connectivity & auto-sync
+  useEffect(() => {
+    const handleOnline = () => {
+      setIsOnline(true);
+      showToast('🟢 Back online! Re-syncing quiz telemetry...');
+      if (room?.code) {
+        loadRoomData(room.code, currentPlayer?.id);
+      }
+    };
+
+    const handleOffline = () => {
+      setIsOnline(false);
+      showToast('⚠️ Wi-Fi/cellular connection lost. Reconnecting...');
+    };
+
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, [room?.code, currentPlayer?.id, loadRoomData, showToast]);
+
+  // Keep phone screen awake during active quiz (Screen Wake Lock API)
+  useEffect(() => {
+    let wakeLockSentinel: any = null;
+
+    const requestWakeLock = async () => {
+      try {
+        if ('wakeLock' in navigator && room?.status === 'in_progress') {
+          wakeLockSentinel = await (navigator as any).wakeLock.request('screen');
+        }
+      } catch (err) {
+        console.warn('Wake Lock request error or not supported:', err);
+      }
+    };
+
+    if (room?.status === 'in_progress') {
+      requestWakeLock();
+    }
+
+    const handleVisibilityChange = () => {
+      if (wakeLockSentinel !== null && document.visibilityState === 'visible' && room?.status === 'in_progress') {
+        requestWakeLock();
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (wakeLockSentinel) {
+        wakeLockSentinel.release().catch(() => {});
+      }
+    };
+  }, [room?.status]);
+
+  // Parse Initial URL & handle Session Reconnection
   useEffect(() => {
     const path = window.location.pathname;
     const urlParams = new URLSearchParams(window.location.search);
@@ -58,32 +167,46 @@ export const App: React.FC = () => {
       setRole('teacher');
     }
 
-    if (roomFromUrl) {
-      loadRoomData(roomFromUrl.toUpperCase());
+    const savedSession = localStorage.getItem('netcrossword_player_session');
+    let parsedStudentSession: { roomCode: string; id: string; name: string; avatar: string } | null = null;
+    if (savedSession) {
+      try {
+        parsedStudentSession = JSON.parse(savedSession);
+      } catch (e) {
+        localStorage.removeItem('netcrossword_player_session');
+      }
+    }
+
+    const targetRoomCode = roomFromUrl ? roomFromUrl.toUpperCase() : parsedStudentSession?.roomCode;
+
+    if (targetRoomCode) {
+      setInitialRoomCode(targetRoomCode);
+
+      if (roleFromUrl === 'teacher') {
+        loadRoomData(targetRoomCode, undefined, true);
+      } else if (parsedStudentSession && parsedStudentSession.roomCode === targetRoomCode) {
+        // Attempt seamless student reconnection
+        api.joinRoom(targetRoomCode, parsedStudentSession.name, parsedStudentSession.avatar, parsedStudentSession.id)
+          .then(async (res) => {
+            setCurrentPlayer(res.player);
+            setRole('student');
+            const data = await loadRoomData(targetRoomCode, res.player.id, false);
+            if (res.solvedWords && data?.grid?.clues) {
+              restoreSolvedWords(res.solvedWords, data.grid.clues);
+            }
+          })
+          .catch(() => {
+            localStorage.removeItem('netcrossword_player_session');
+            loadRoomData(targetRoomCode);
+          });
+      } else {
+        // Pre-fetch room metadata for student join screen
+        loadRoomData(targetRoomCode);
+      }
     } else if (roleFromUrl === 'teacher') {
-      // Auto open create modal if teacher arrived fresh
       setIsCreateModalOpen(true);
     }
-  }, []);
-
-  // Fetch Room & Grid Data
-  const loadRoomData = async (code: string) => {
-    setIsLoading(true);
-    try {
-      const data = await api.getRoom(code);
-      setRoom(data.room);
-      setQrCodeUrl(data.qrCode);
-      setGridCells(data.grid.cells);
-      setClues(data.grid.clues);
-
-      // Connect real-time socket
-      initSocketConnection(code, currentPlayer?.id, role === 'teacher');
-    } catch (err: any) {
-      console.error('Error loading room:', err);
-    } finally {
-      setIsLoading(false);
-    }
-  };
+  }, [loadRoomData, restoreSolvedWords]);
 
   // Socket event subscriptions
   useEffect(() => {
@@ -116,6 +239,7 @@ export const App: React.FC = () => {
       },
       onKicked: ({ message }) => {
         alert(message);
+        localStorage.removeItem('netcrossword_player_session');
         setCurrentPlayer(null);
         setRoom(null);
         disconnectSocket();
@@ -146,7 +270,9 @@ export const App: React.FC = () => {
     try {
       const res = await api.createRoom(settings);
       setRole('teacher');
-      await loadRoomData(res.code);
+      window.history.replaceState({}, '', `?room=${res.code}&role=teacher`);
+      localStorage.setItem('netcrossword_teacher_room', res.code);
+      await loadRoomData(res.code, undefined, true);
       setIsCreateModalOpen(false);
     } catch (err: any) {
       alert(err.message || 'Failed to create room');
@@ -159,15 +285,46 @@ export const App: React.FC = () => {
   const handleStudentJoin = async (roomCode: string, name: string, avatar: string) => {
     setIsLoading(true);
     try {
-      const res = await api.joinRoom(roomCode, name, avatar);
+      const cleanCode = roomCode.trim().toUpperCase();
+      const res = await api.joinRoom(cleanCode, name, avatar);
       setCurrentPlayer(res.player);
       setRole('student');
-      await loadRoomData(roomCode);
+
+      localStorage.setItem(
+        'netcrossword_player_session',
+        JSON.stringify({
+          roomCode: cleanCode,
+          id: res.player.id,
+          name: res.player.name,
+          avatar: res.player.avatar,
+        })
+      );
+
+      window.history.replaceState({}, '', `/join/${cleanCode}`);
+
+      const data = await loadRoomData(cleanCode, res.player.id, false);
+      if (res.solvedWords && data?.grid?.clues) {
+        restoreSolvedWords(res.solvedWords, data.grid.clues);
+      }
     } catch (err: any) {
       throw err;
     } finally {
       setIsLoading(false);
     }
+  };
+
+  // Leave room and reset
+  const handleLeaveRoom = () => {
+    disconnectSocket();
+    localStorage.removeItem('netcrossword_player_session');
+    localStorage.removeItem('netcrossword_teacher_room');
+    setCurrentPlayer(null);
+    setRoom(null);
+    setUserLetters({});
+    setActiveCell(null);
+    setInitialRoomCode('');
+    setRole('student');
+    window.history.replaceState({}, '', '/');
   };
 
   // Cell Selection
@@ -209,6 +366,7 @@ export const App: React.FC = () => {
     sound.playClick();
     setActiveDirection(clue.direction);
     setActiveCell({ row: clue.row, col: clue.col });
+    setMobileTab('puzzle'); // switch to puzzle tab immediately so mobile user can see grid and type
   };
 
   // Next word jump
@@ -220,6 +378,19 @@ export const App: React.FC = () => {
     const nextClue = clues[(currentIndex + 1) % clues.length];
     if (nextClue) {
       handleSelectClue(nextClue);
+    }
+  };
+
+  // Previous word jump
+  const handlePrevWord = () => {
+    if (!activeCell || clues.length === 0) return;
+    const cell = gridCells[activeCell.row]?.[activeCell.col];
+    const currentClueId = activeDirection === 'across' ? cell?.acrossClueId : cell?.downClueId;
+    const currentIndex = clues.findIndex((c) => c.id === currentClueId);
+    const prevIndex = (currentIndex - 1 + clues.length) % clues.length;
+    const prevClue = clues[prevIndex];
+    if (prevClue) {
+      handleSelectClue(prevClue);
     }
   };
 
@@ -287,6 +458,7 @@ export const App: React.FC = () => {
       }
     } catch (err: any) {
       console.error('Submission error:', err);
+      showToast(err.message || 'Submission error. Please retry.');
     }
   };
 
@@ -338,6 +510,21 @@ export const App: React.FC = () => {
 
   return (
     <div className="min-h-screen flex flex-col font-sans">
+      {/* Offline Status Alert */}
+      {!isOnline && (
+        <div className="fixed top-2 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-rose-950/95 border border-rose-500 text-rose-200 text-xs font-mono shadow-2xl flex items-center gap-2 animate-bounce">
+          <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
+          <span>⚠️ Connection Lost! Reconnecting... Your answers and score are preserved.</span>
+        </div>
+      )}
+
+      {/* Toast Notification Alert */}
+      {toastMessage && (
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2 rounded-xl bg-slate-900 border border-amber-500/40 text-amber-300 text-xs font-mono shadow-2xl animate-fade-in flex items-center gap-2">
+          <span>⚠️ {toastMessage}</span>
+        </div>
+      )}
+
       {/* Top Navbar */}
       <Navbar
         room={room || undefined}
@@ -345,20 +532,25 @@ export const App: React.FC = () => {
         isOnline={isOnline}
         isProjectorMode={isProjectorMode}
         onToggleProjector={() => setIsProjectorMode(true)}
+        onLeaveRoom={room ? handleLeaveRoom : undefined}
       />
 
       <main className="flex-1 max-w-7xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-6">
-        {/* State 1: No room joined -> Student Join & Teacher Entry Screen */}
-        {!room && (
+        {/* State 1: Student not yet registered/joined as a player */}
+        {(!room || (role === 'student' && !currentPlayer)) && (
           <StudentJoin
+            initialRoomCode={initialRoomCode || room?.code || ''}
             onJoin={handleStudentJoin}
-            onCreateRoomAsTeacher={() => setIsCreateModalOpen(true)}
+            onCreateRoomAsTeacher={() => {
+              setRole('teacher');
+              setIsCreateModalOpen(true);
+            }}
             isLoading={isLoading}
           />
         )}
 
-        {/* State 2: Room exists & is in Lobby */}
-        {room && room.status === 'lobby' && (
+        {/* State 2: Room exists & is in Lobby (either teacher or registered student) */}
+        {room && room.status === 'lobby' && (role === 'teacher' || currentPlayer) && (
           <Lobby
             room={room}
             qrCode={qrCodeUrl}
@@ -385,8 +577,8 @@ export const App: React.FC = () => {
         )}
 
         {/* State 4: Student View during Game Play */}
-        {room && role === 'student' && room.status !== 'lobby' && (
-          <div className="space-y-6 animate-pop-in">
+        {room && role === 'student' && currentPlayer && room.status !== 'lobby' && (
+          <div className="space-y-4 sm:space-y-6 animate-pop-in">
             {/* Driving Dashboard Telemetry HUD */}
             <DashboardHUD
               timeRemaining={room.timeRemaining}
@@ -398,10 +590,71 @@ export const App: React.FC = () => {
               gameStatus={room.status}
             />
 
+            {/* Mobile Segmented Tab Switcher (Visible on Phones & Tablets) */}
+            <div className="flex lg:hidden items-center justify-between p-1 bg-slate-900/90 border border-white/10 rounded-2xl shadow-lg backdrop-blur-md">
+              <button
+                type="button"
+                onClick={() => setMobileTab('puzzle')}
+                className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-mono font-bold transition-all flex items-center justify-center gap-1.5 ${
+                  mobileTab === 'puzzle'
+                    ? 'bg-cyan-500 text-slate-950 shadow-md font-black'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <span>🧩 Puzzle</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileTab('clues')}
+                className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-mono font-bold transition-all flex items-center justify-center gap-1.5 ${
+                  mobileTab === 'clues'
+                    ? 'bg-cyan-500 text-slate-950 shadow-md font-black'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <span>📋 Clues</span>
+                <span
+                  className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                    mobileTab === 'clues'
+                      ? 'bg-slate-950/20 text-slate-950 font-black'
+                      : 'bg-slate-800 text-cyan-400'
+                  }`}
+                >
+                  {currentPlayer?.solvedClues.length || 0}/{clues.length}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMobileTab('leaderboard')}
+                className={`flex-1 py-2 px-2.5 rounded-xl text-xs font-mono font-bold transition-all flex items-center justify-center gap-1.5 ${
+                  mobileTab === 'leaderboard'
+                    ? 'bg-cyan-500 text-slate-950 shadow-md font-black'
+                    : 'text-slate-400 hover:text-white'
+                }`}
+              >
+                <span>🏆 Ranks</span>
+                {currentPlayer?.rank && (
+                  <span
+                    className={`text-[10px] px-1.5 py-0.5 rounded-full ${
+                      mobileTab === 'leaderboard'
+                        ? 'bg-slate-950/20 text-slate-950 font-black'
+                        : 'bg-amber-500/20 text-amber-300'
+                    }`}
+                  >
+                    #{currentPlayer.rank}
+                  </span>
+                )}
+              </button>
+            </div>
+
             {/* Crossword & Sidebar Layout */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
               {/* Left / Center: Interactive Crossword Grid */}
-              <div className="lg:col-span-8 flex flex-col items-center">
+              <div
+                className={`lg:col-span-8 flex flex-col items-center ${
+                  mobileTab !== 'puzzle' ? 'hidden lg:flex' : 'flex'
+                }`}
+              >
                 <CrosswordGrid
                   gridCells={gridCells}
                   clues={clues}
@@ -415,63 +668,84 @@ export const App: React.FC = () => {
                   onSubmitWord={handleSubmitWord}
                   shakeClueId={shakeClueId}
                   floatingPoints={floatingPoints}
+                  onNextWord={handleNextWord}
+                  onPrevWord={handlePrevWord}
                 />
 
-                {/* Mobile Touch Keypad */}
-                <div className="w-full lg:hidden">
-                  <MobileKeypad
-                    onKeyPress={(ch) => {
-                      if (activeCell) {
-                        handleLetterChange(activeCell.row, activeCell.col, ch);
-                      }
-                    }}
-                    onBackspace={() => {
-                      if (activeCell) {
-                        handleLetterChange(activeCell.row, activeCell.col, '');
-                      }
-                    }}
-                    onSubmit={() => {
-                      if (activeCell) {
-                        const cell = gridCells[activeCell.row]?.[activeCell.col];
-                        const clueId = activeDirection === 'across' ? cell?.acrossClueId : cell?.downClueId;
-                        const clue = clues.find((c) => c.id === clueId);
-                        if (clue) {
-                          let str = '';
-                          for (let i = 0; i < clue.length; i++) {
-                            const cr = clue.row + (clue.direction === 'down' ? i : 0);
-                            const cc = clue.col + (clue.direction === 'across' ? i : 0);
-                            str += userLetters[`${cr}_${cc}`] || '';
-                          }
-                          handleSubmitWord(clue.id, str);
+                {/* Mobile System Keyboard Note & Virtual Keypad Toggle */}
+                <div className="w-full mt-2 lg:hidden">
+                  <div className="flex items-center justify-between px-2 py-1 mb-1 text-xs font-mono">
+                    <span className="text-cyan-400 text-[11px] flex items-center gap-1.5">
+                      <span>⌨️ System Keyboard Ready</span>
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowVirtualKeypad(!showVirtualKeypad)}
+                      className="px-2.5 py-1 rounded-lg bg-slate-900/90 border border-white/10 hover:border-cyan-500/30 text-slate-300 text-xs transition-colors"
+                    >
+                      {showVirtualKeypad ? '📱 Hide On-Screen Pad' : '📱 Show On-Screen Pad'}
+                    </button>
+                  </div>
+
+                  {showVirtualKeypad && (
+                    <MobileKeypad
+                      onKeyPress={(ch) => {
+                        if (activeCell) {
+                          handleLetterChange(activeCell.row, activeCell.col, ch);
                         }
-                      }
-                    }}
-                    onToggleDirection={handleToggleDirection}
-                    onNextWord={handleNextWord}
-                    activeDirection={activeDirection}
-                  />
+                      }}
+                      onBackspace={() => {
+                        if (activeCell) {
+                          handleLetterChange(activeCell.row, activeCell.col, '');
+                        }
+                      }}
+                      onSubmit={() => {
+                        if (activeCell) {
+                          const cell = gridCells[activeCell.row]?.[activeCell.col];
+                          const clueId = activeDirection === 'across' ? cell?.acrossClueId : cell?.downClueId;
+                          const clue = clues.find((c) => c.id === clueId);
+                          if (clue) {
+                            let str = '';
+                            for (let i = 0; i < clue.length; i++) {
+                              const cr = clue.row + (clue.direction === 'down' ? i : 0);
+                              const cc = clue.col + (clue.direction === 'across' ? i : 0);
+                              str += userLetters[`${cr}_${cc}`] || '';
+                            }
+                            handleSubmitWord(clue.id, str);
+                          }
+                        }
+                      }}
+                      onToggleDirection={handleToggleDirection}
+                      onNextWord={handleNextWord}
+                      activeDirection={activeDirection}
+                    />
+                  )}
                 </div>
               </div>
 
               {/* Right: Tabbed Clues & Live Leaderboard */}
               <div className="lg:col-span-4 space-y-6">
-                <ClueList
-                  clues={clues}
-                  solvedClues={currentPlayer?.solvedClues || []}
-                  activeClueId={
-                    activeCell
-                      ? activeDirection === 'across'
-                        ? gridCells[activeCell.row]?.[activeCell.col]?.acrossClueId || null
-                        : gridCells[activeCell.row]?.[activeCell.col]?.downClueId || null
-                      : null
-                  }
-                  onSelectClue={handleSelectClue}
-                />
+                <div className={mobileTab !== 'clues' ? 'hidden lg:block' : 'block'}>
+                  <ClueList
+                    clues={clues}
+                    solvedClues={currentPlayer?.solvedClues || []}
+                    activeClueId={
+                      activeCell
+                        ? activeDirection === 'across'
+                          ? gridCells[activeCell.row]?.[activeCell.col]?.acrossClueId || null
+                          : gridCells[activeCell.row]?.[activeCell.col]?.downClueId || null
+                        : null
+                    }
+                    onSelectClue={handleSelectClue}
+                  />
+                </div>
 
-                <LiveLeaderboard
-                  players={Object.values(room.players)}
-                  currentPlayerId={currentPlayer?.id}
-                />
+                <div className={mobileTab !== 'leaderboard' ? 'hidden lg:block' : 'block'}>
+                  <LiveLeaderboard
+                    players={Object.values(room.players)}
+                    currentPlayerId={currentPlayer?.id}
+                  />
+                </div>
               </div>
             </div>
           </div>
