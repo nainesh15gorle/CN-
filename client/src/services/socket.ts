@@ -2,14 +2,22 @@ import { io, Socket } from 'socket.io-client';
 import { RoomState, Player, SubmissionResult, AnalyticsReport } from '../types.js';
 
 let socket: Socket | null = null;
+let lastJoinParams: { roomCode: string; playerId?: string; isHost?: boolean } | null = null;
 
 export function getSocket(): Socket {
   if (!socket) {
-    socket = io('/', {
+    const serverUrl = (import.meta.env.VITE_SERVER_URL || '').replace(/\/$/, '') || '/';
+    socket = io(serverUrl, {
       autoConnect: false,
       reconnection: true,
-      reconnectionAttempts: 10,
+      reconnectionAttempts: 15,
       reconnectionDelay: 1000,
+    });
+
+    socket.on('connect', () => {
+      if (lastJoinParams) {
+        socket?.emit('join_room', lastJoinParams);
+      }
     });
   }
   return socket;
@@ -17,15 +25,17 @@ export function getSocket(): Socket {
 
 export function initSocketConnection(roomCode: string, playerId?: string, isHost?: boolean) {
   const s = getSocket();
-  if (!s.connected) {
-    s.connect();
-  }
-
-  s.emit('join_room', {
+  lastJoinParams = {
     roomCode: roomCode.toUpperCase(),
     playerId,
     isHost,
-  });
+  };
+
+  if (!s.connected) {
+    s.connect();
+  } else {
+    s.emit('join_room', lastJoinParams);
+  }
 
   return s;
 }
@@ -34,6 +44,7 @@ export function disconnectSocket() {
   if (socket) {
     socket.disconnect();
     socket = null;
+    lastJoinParams = null;
   }
 }
 

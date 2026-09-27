@@ -60,55 +60,98 @@ export const AnalyticsModal: React.FC<AnalyticsModalProps> = ({
         </div>
 
         {/* Podium Display (Top 3) */}
-        {top3.length > 0 && (
+        {top3.length === 1 && (
+          <div className="flex justify-center max-w-xs mx-auto mb-8 pt-4">
+            <div className="w-full flex flex-col items-center">
+              <div className="text-4xl select-none mb-1 animate-bounce">{top3[0].avatar || '🧑‍💻'}</div>
+              <div className="w-full p-4 rounded-2xl bg-gradient-to-b from-amber-500/25 to-yellow-600/30 border-2 border-amber-400 text-center hud-glow-cyan shadow-2xl">
+                <span className="text-sm font-mono font-black text-amber-300">🥇 Winner & Champion</span>
+                <div className="text-sm sm:text-base font-extrabold text-slate-50 truncate mt-0.5">
+                  {top3[0].name}
+                </div>
+                <div className="text-sm sm:text-base font-mono text-amber-300 font-black mt-1">
+                  {top3[0].score} <span className="text-[10px] font-normal">PTS</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {top3.length === 2 && (
+          <div className="flex justify-center gap-4 max-w-md mx-auto mb-8 pt-4 items-end">
+            {/* 1st Place */}
+            <div className="flex-1 flex flex-col items-center">
+              <div className="text-3xl select-none mb-1 animate-bounce">{top3[0].avatar || '🧑‍💻'}</div>
+              <div className="w-full p-4 rounded-2xl bg-gradient-to-b from-amber-500/25 to-yellow-600/30 border-2 border-amber-400 text-center hud-glow-cyan shadow-2xl">
+                <span className="text-sm font-mono font-black text-amber-300">🥇 1st Place</span>
+                <div className="text-sm sm:text-base font-extrabold text-slate-50 truncate mt-0.5">
+                  {top3[0].name}
+                </div>
+                <div className="text-sm sm:text-base font-mono text-amber-300 font-black mt-1">
+                  {top3[0].score} <span className="text-[10px] font-normal">PTS</span>
+                </div>
+              </div>
+            </div>
+
+            {/* 2nd Place */}
+            <div className="flex-1 flex flex-col items-center">
+              <div className="text-2xl select-none mb-1">{top3[1].avatar || '🧑‍💻'}</div>
+              <div className="w-full p-3 rounded-2xl bg-gradient-to-b from-slate-800/80 to-slate-900/90 border border-slate-400/30 text-center shadow-lg">
+                <span className="text-xs font-mono font-bold text-slate-300">🥈 2nd</span>
+                <div className="text-xs sm:text-sm font-bold text-slate-100 truncate mt-0.5">
+                  {top3[1].name}
+                </div>
+                <div className="text-xs font-mono text-amber-300 font-extrabold mt-1">
+                  {top3[1].score} <span className="text-[9px] font-normal">PTS</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {top3.length >= 3 && (
           <div className="grid grid-cols-3 gap-2 sm:gap-4 max-w-lg mx-auto mb-8 pt-4 items-end">
             {/* 2nd Place */}
-            {top3[1] && (
-              <div className="flex flex-col items-center">
-                <div className="text-2xl select-none mb-1">{top3[1].avatar || '🧑‍💻'}</div>
-                <div className="w-full p-3 rounded-2xl bg-gradient-to-b from-slate-800/80 to-slate-900/90 border border-slate-400/30 text-center shadow-lg">
-                  <span className="text-xs font-mono font-bold text-slate-300">🥈 2nd</span>
-                  <div className="text-xs sm:text-sm font-bold text-slate-100 truncate mt-0.5">
-                    {top3[1].name}
-                  </div>
-                  <div className="text-xs font-mono text-amber-300 font-extrabold mt-1">
-                    {top3[1].score} <span className="text-[9px] font-normal">PTS</span>
-                  </div>
+            <div className="flex flex-col items-center">
+              <div className="text-2xl select-none mb-1">{top3[1].avatar || '🧑‍💻'}</div>
+              <div className="w-full p-3 rounded-2xl bg-gradient-to-b from-slate-800/80 to-slate-900/90 border border-slate-400/30 text-center shadow-lg">
+                <span className="text-xs font-mono font-bold text-slate-300">🥈 2nd</span>
+                <div className="text-xs sm:text-sm font-bold text-slate-100 truncate mt-0.5">
+                  {top3[1].name}
+                </div>
+                <div className="text-xs font-mono text-amber-300 font-extrabold mt-1">
+                  {top3[1].score} <span className="text-[9px] font-normal">PTS</span>
                 </div>
               </div>
-            )}
+            </div>
 
             {/* 1st Place (Winner) */}
-            {top3[0] && (
-              <div className="flex flex-col items-center -translate-y-2">
-                <div className="text-3xl select-none mb-1 animate-bounce">{top3[0].avatar || '🧑‍💻'}</div>
-                <div className="w-full p-4 rounded-2xl bg-gradient-to-b from-amber-500/25 to-yellow-600/30 border-2 border-amber-400 text-center hud-glow-cyan shadow-2xl">
-                  <span className="text-sm font-mono font-black text-amber-300">🥇 1st Place</span>
-                  <div className="text-sm sm:text-base font-extrabold text-slate-50 truncate mt-0.5">
-                    {top3[0].name}
-                  </div>
-                  <div className="text-sm sm:text-base font-mono text-amber-300 font-black mt-1">
-                    {top3[0].score} <span className="text-[10px] font-normal">PTS</span>
-                  </div>
+            <div className="flex flex-col items-center -translate-y-2">
+              <div className="text-3xl select-none mb-1 animate-bounce">{top3[0].avatar || '🧑‍💻'}</div>
+              <div className="w-full p-4 rounded-2xl bg-gradient-to-b from-amber-500/25 to-yellow-600/30 border-2 border-amber-400 text-center hud-glow-cyan shadow-2xl">
+                <span className="text-sm font-mono font-black text-amber-300">🥇 1st Place</span>
+                <div className="text-sm sm:text-base font-extrabold text-slate-50 truncate mt-0.5">
+                  {top3[0].name}
+                </div>
+                <div className="text-sm sm:text-base font-mono text-amber-300 font-black mt-1">
+                  {top3[0].score} <span className="text-[10px] font-normal">PTS</span>
                 </div>
               </div>
-            )}
+            </div>
 
             {/* 3rd Place */}
-            {top3[2] && (
-              <div className="flex flex-col items-center">
-                <div className="text-2xl select-none mb-1">{top3[2].avatar || '🧑‍💻'}</div>
-                <div className="w-full p-3 rounded-2xl bg-gradient-to-b from-amber-950/40 to-slate-900/90 border border-amber-700/30 text-center shadow-lg">
-                  <span className="text-xs font-mono font-bold text-amber-600">🥉 3rd</span>
-                  <div className="text-xs sm:text-sm font-bold text-slate-100 truncate mt-0.5">
-                    {top3[2].name}
-                  </div>
-                  <div className="text-xs font-mono text-amber-300 font-extrabold mt-1">
-                    {top3[2].score} <span className="text-[9px] font-normal">PTS</span>
-                  </div>
+            <div className="flex flex-col items-center">
+              <div className="text-2xl select-none mb-1">{top3[2].avatar || '🧑‍💻'}</div>
+              <div className="w-full p-3 rounded-2xl bg-gradient-to-b from-amber-950/40 to-slate-900/90 border border-amber-700/30 text-center shadow-lg">
+                <span className="text-xs font-mono font-bold text-amber-600">🥉 3rd</span>
+                <div className="text-xs sm:text-sm font-bold text-slate-100 truncate mt-0.5">
+                  {top3[2].name}
+                </div>
+                <div className="text-xs font-mono text-amber-300 font-extrabold mt-1">
+                  {top3[2].score} <span className="text-[9px] font-normal">PTS</span>
                 </div>
               </div>
-            )}
+            </div>
           </div>
         )}
 

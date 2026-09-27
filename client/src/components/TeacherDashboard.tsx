@@ -62,8 +62,9 @@ export const TeacherDashboard: React.FC<TeacherDashboardProps> = ({
     });
 
   // Timer format
-  const mins = Math.floor(room.timeRemaining / 60);
-  const secs = room.timeRemaining % 60;
+  const remainingTime = Math.max(0, room.timeRemaining);
+  const mins = Math.floor(remainingTime / 60);
+  const secs = remainingTime % 60;
   const timeFormatted = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 
   return (

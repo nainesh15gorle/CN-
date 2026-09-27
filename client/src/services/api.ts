@@ -1,6 +1,7 @@
 import { GameSettings, RoomDetailsResponse, SubmissionResult, AnalyticsReport } from '../types.js';
 
-const API_BASE = '/api';
+const SERVER_URL = (import.meta.env.VITE_SERVER_URL || '').replace(/\/$/, '');
+const API_BASE = `${SERVER_URL}/api`;
 
 export const api = {
   // Create room

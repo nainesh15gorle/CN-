@@ -20,8 +20,9 @@ export const ProjectorView: React.FC<ProjectorViewProps> = ({
     return (a.completedAt || Infinity) - (b.completedAt || Infinity);
   });
 
-  const mins = Math.floor(room.timeRemaining / 60);
-  const secs = room.timeRemaining % 60;
+  const remainingTime = Math.max(0, room.timeRemaining);
+  const mins = Math.floor(remainingTime / 60);
+  const secs = remainingTime % 60;
   const timeFormatted = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
 
   const isCritical = room.timeRemaining <= 30 && room.status === 'in_progress';
