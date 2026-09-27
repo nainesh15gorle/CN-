@@ -101,13 +101,23 @@ export class GameEngine {
     playerName: string,
     avatar?: string,
     existingPlayerId?: string
-  ): Promise<{ player: Player; isReconnection: boolean } | { error: string }> {
+  ): Promise<{ player: Player; isReconnection: boolean; solvedWords?: Record<number, string> } | { error: string }> {
     const room = this.getRoom(roomCode);
     if (!room) {
       return { error: 'Room not found' };
     }
 
     const cleanCode = room.code;
+
+    // Helper to get solved words for a player
+    const getSolvedWords = (p: Player) => {
+      const solved: Record<number, string> = {};
+      for (const cid of p.solvedClues) {
+        const c = COMPUTER_NETWORKS_CLUES.find((clue) => clue.id === cid);
+        if (c) solved[cid] = c.answer;
+      }
+      return solved;
+    };
 
     // Check reconnection
     if (existingPlayerId && room.players[existingPlayerId]) {
@@ -117,7 +127,7 @@ export class GameEngine {
       if (avatar) existing.avatar = avatar;
 
       this.broadcastRoomUpdate(cleanCode);
-      return { player: existing, isReconnection: true };
+      return { player: existing, isReconnection: true, solvedWords: getSolvedWords(existing) };
     }
 
     // Limit to 60 students per classroom
@@ -144,7 +154,7 @@ export class GameEngine {
     await db.savePlayer(cleanCode, newPlayer);
 
     this.broadcastRoomUpdate(cleanCode);
-    return { player: newPlayer, isReconnection: false };
+    return { player: newPlayer, isReconnection: false, solvedWords: {} };
   }
 
   // Kick player
@@ -380,8 +390,8 @@ export class GameEngine {
     );
     await db.recordSubmission(room.code, playerId, clueId, cleanSubmitted, isCorrect, pointsEarned);
 
-    // Update ranks & broadcast leaderboard
-    this.updateLeaderboard(room.code);
+    // Update ranks & broadcast full room telemetry to all participants & teacher
+    this.broadcastRoomUpdate(room.code);
 
     return {
       clueId,

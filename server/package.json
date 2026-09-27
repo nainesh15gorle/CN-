@@ -5,7 +5,7 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/server/src/index.js",
-    "dev": "node dist/server/src/index.js"
+    "dev": "tsx watch src/index.ts"
   },
   "dependencies": {
     "cors": "^2.8.5",

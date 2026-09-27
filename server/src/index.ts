@@ -29,11 +29,23 @@ app.use(express.json());
 app.use('/api', apiRouter);
 
 // Serve static frontend build if present
+import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
-const clientDist = path.resolve(__dirname, '../../../../client/dist');
+
+const candidateDists = [
+  path.resolve(__dirname, '../../client/dist'),
+  path.resolve(__dirname, '../../../../client/dist'),
+  path.resolve(process.cwd(), '../client/dist'),
+  path.resolve(process.cwd(), 'client/dist'),
+];
+const clientDist = candidateDists.find((d) => fs.existsSync(d)) || candidateDists[0];
+
+if (fs.existsSync(clientDist)) {
+  console.log(`📦 Serving static client bundle from: ${clientDist}`);
+}
 
 app.use(express.static(clientDist));
 app.get('*', (req, res, next) => {
@@ -62,9 +74,9 @@ async function startServer() {
   // Initialize Database connection
   await getDatabase();
 
-  const HOST = process.env.HOST || '127.0.0.1';
+  const HOST = process.env.HOST || '0.0.0.0';
   server.listen(Number(PORT), HOST, () => {
-    console.log(`🚀 NetCrossword Live Server running on http://${HOST}:${PORT}`);
+    console.log(`🚀 NetCrossword Live Server running on http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${PORT}`);
   });
 }
 
