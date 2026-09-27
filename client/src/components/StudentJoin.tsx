@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Network, ArrowRight, User, Shield, Sparkles, School } from 'lucide-react';
+import { Network, ArrowRight, User, Shield, Sparkles, School, Camera, Check, QrCode } from 'lucide-react';
 import { sound } from '../utils/sound.js';
+import { QRScannerModal } from './QRScannerModal.js';
 
 interface StudentJoinProps {
   initialRoomCode?: string;
@@ -21,6 +22,14 @@ export const StudentJoin: React.FC<StudentJoinProps> = ({
   const [name, setName] = useState('');
   const [avatar, setAvatar] = useState('🧑‍💻');
   const [error, setError] = useState<string | null>(null);
+  const [isScannerOpen, setIsScannerOpen] = useState(false);
+  const [scannedSuccess, setScannedSuccess] = useState(false);
+
+  React.useEffect(() => {
+    if (initialRoomCode) {
+      setRoomCode(initialRoomCode.toUpperCase());
+    }
+  }, [initialRoomCode]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -71,18 +80,42 @@ export const StudentJoin: React.FC<StudentJoinProps> = ({
         <form onSubmit={handleSubmit} className="space-y-4">
           {/* Room Code */}
           <div>
-            <label className="block text-[11px] font-mono uppercase tracking-wider text-slate-400 mb-1.5">
-              Room Code
-            </label>
-            <input
-              type="text"
-              placeholder="e.g. NET42X"
-              value={roomCode}
-              onChange={(e) => setRoomCode(e.target.value.toUpperCase())}
-              maxLength={8}
-              className="w-full px-4 py-2.5 rounded-xl bg-slate-900/90 border border-white/10 text-slate-100 font-mono font-bold tracking-widest text-center text-lg placeholder-slate-600 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 uppercase"
-              required
-            />
+            <div className="flex items-center justify-between mb-1.5">
+              <label className="text-[11px] font-mono uppercase tracking-wider text-slate-400">
+                Room Code
+              </label>
+              <button
+                type="button"
+                onClick={() => {
+                  sound.playClick();
+                  setIsScannerOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/35 text-cyan-300 font-mono text-[11px] font-semibold transition-all hover:scale-105 active:scale-95 shadow-sm"
+              >
+                <Camera className="w-3.5 h-3.5 text-cyan-400" />
+                <span>Scan QR Code</span>
+              </button>
+            </div>
+            <div className="relative">
+              <input
+                type="text"
+                placeholder="e.g. NET42X"
+                value={roomCode}
+                onChange={(e) => {
+                  setRoomCode(e.target.value.toUpperCase());
+                  setScannedSuccess(false);
+                }}
+                maxLength={10}
+                className="w-full px-4 py-2.5 rounded-xl bg-slate-900/90 border border-white/10 text-slate-100 font-mono font-bold tracking-widest text-center text-lg placeholder-slate-600 focus:outline-none focus:border-cyan-400 focus:ring-1 focus:ring-cyan-400 uppercase"
+                required
+              />
+              {scannedSuccess && (
+                <div className="absolute right-3 top-1/2 -translate-y-1/2 flex items-center gap-1 text-emerald-400 text-xs font-mono bg-emerald-500/20 px-2 py-0.5 rounded-md border border-emerald-500/30">
+                  <Check className="w-3.5 h-3.5" />
+                  <span>Scanned!</span>
+                </div>
+              )}
+            </div>
           </div>
 
           {/* Student Name */}
@@ -167,6 +200,17 @@ export const StudentJoin: React.FC<StudentJoinProps> = ({
           <span>Create New Room as Teacher</span>
         </button>
       </div>
+
+      {/* In-App QR Scanner Modal */}
+      <QRScannerModal
+        isOpen={isScannerOpen}
+        onClose={() => setIsScannerOpen(false)}
+        onScanSuccess={(scannedCode) => {
+          setRoomCode(scannedCode);
+          setScannedSuccess(true);
+          setIsScannerOpen(false);
+        }}
+      />
     </div>
   );
 };
